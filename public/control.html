@@ -160,6 +160,22 @@
     background:#111827;padding:6px 10px;border-radius:7px;border:1px solid var(--line);
     user-select:all;
   }
+  .tsdb-grid{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
+    gap:8px;max-height:240px;overflow-y:auto;padding-right:2px;
+  }
+  .tsdb-item{
+    display:flex;align-items:center;gap:9px;
+    padding:8px 10px;border-radius:10px;
+    background:#0b1120;border:1px solid var(--line);
+  }
+  .tsdb-item img{width:34px;height:34px;object-fit:contain;flex:none}
+  .tsdb-meta{flex:1;min-width:0}
+  .tsdb-meta b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tsdb-meta small{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tsdb-acts{display:flex;flex-direction:column;gap:4px;flex:none}
+  .tsdb-acts .btn{padding:3px 7px;font-size:11px}
+  .tsdb-status{font-size:12px;color:var(--muted)}
   .toast{
     position:fixed;bottom:18px;left:50%;transform:translateX(-50%);
     background:#0f172a;border:1px solid #38bdf8;color:#e0f2fe;
@@ -268,6 +284,33 @@
         <button type="button" class="btn" id="awayLogoClear">기본 배지로</button>
       </div>
     </div>
+  </section>
+
+  <!-- TheSportsDB 전 세계 팀 · 리그 · 공식 엠블럼 검색 -->
+  <section class="card">
+    <div class="card-hd">
+      <h2>🔍 전 세계 팀 · 리그 · 공식 엠블럼 검색 <span class="tag">TheSportsDB 무료</span></h2>
+      <span class="tsdb-status" id="tsdbStatus">한글·영어 팀명 검색 또는 리그 선택으로 공식 로고를 바로 적용하세요</span>
+    </div>
+    <div class="row">
+      <input type="text" class="inp grow" id="tsdbQuery" maxlength="40" placeholder="팀 검색 (예: 리버풀, 아약스, 셀틱, 인터 마이애미, 알힐랄, 대한민국)">
+      <button type="button" class="btn pri" id="tsdbSearchBtn">검색</button>
+      <select id="tsdbLeagueSel" aria-label="리그별 팀 불러오기" style="min-width:210px">
+        <option value="">— 리그별 팀 불러오기 —</option>
+        <option value="English Premier League">프리미어리그 (EPL)</option>
+        <option value="Spanish La Liga">라리가 (La Liga)</option>
+        <option value="German Bundesliga">분데스리가 (Bundesliga)</option>
+        <option value="Italian Serie A">세리에A (Serie A)</option>
+        <option value="French Ligue 1">리그1 (Ligue 1)</option>
+        <option value="Dutch Eredivisie">에레디비시 (Eredivisie)</option>
+        <option value="Portuguese Primeira Liga">프리메이라리가</option>
+        <option value="Scottish Premier League">스코틀랜드 프리미어십</option>
+        <option value="American Major League Soccer">MLS (미국)</option>
+        <option value="South Korean K League 1">K리그 1</option>
+        <option value="Saudi-Arabian Pro League">사우디 프로리그</option>
+      </select>
+    </div>
+    <div class="tsdb-grid" id="tsdbResults" hidden></div>
   </section>
 
   <!-- 타이머 & 경기 단계 -->
@@ -579,6 +622,19 @@ function bindTeamSide(side) {
       s.goalEvent = null;
     });
     toast(`${side === 'home' ? '홈' : '어웨이'} 팀 → ${preset.name}`);
+    // TheSportsDB에서 공식 엠블럼이 있으면 자동으로 업그레이드
+    if (location.protocol.startsWith('http')) {
+      const targetPresetId = preset.id;
+      fetch(`/api/sportsdb?action=search&q=${encodeURIComponent(preset.name)}`)
+        .then(r => r.ok ? r.json() : null)
+        .then(d => {
+          const hit = d?.teams?.find(t => t.badge);
+          if (hit && state[side].presetId === targetPresetId && !state[side].logo) {
+            mutate(s => { s[side].logo = hit.badge; }, false);
+          }
+        })
+        .catch(() => {});
+    }
   });
 
   $(`${side}NameInp`).addEventListener('input', e => {
@@ -615,6 +671,100 @@ function bindTeamSide(side) {
 }
 bindTeamSide('home');
 bindTeamSide('away');
+
+// TheSportsDB 팀/리그 검색 UI
+function applySportsDbTeam(side, team) {
+  mutate(s => {
+    s[side].presetId = '';
+    s[side].name = team.name || team.enName;
+    s[side].short = team.short || (team.enName || 'FC').slice(0, 3).toUpperCase();
+    s[side].color = team.color || '#1E293B';
+    s[side].sub = team.sub || '#FFFFFF';
+    s[side].pattern = 'solid';
+    s[side].logo = team.badge || '';
+    s.goalEvent = null;
+  });
+  toast(`${side === 'home' ? '홈' : '어웨이'} 팀 적용: ${team.name}`);
+}
+
+function renderTsdbResults(teams, emptyMsg) {
+  const box = $('tsdbResults');
+  box.textContent = '';
+  if (!teams || !teams.length) {
+    box.hidden = true;
+    $('tsdbStatus').textContent = emptyMsg || '검색 결과가 없어요. 영어 팀명(예: Ajax, Celtic)으로도 검색해 보세요.';
+    return;
+  }
+  box.hidden = false;
+  $('tsdbStatus').textContent = `${teams.length}개 팀을 찾았어요 · 클릭해서 바로 적용하세요`;
+  for (const t of teams) {
+    const item = document.createElement('div');
+    item.className = 'tsdb-item';
+
+    const img = document.createElement('img');
+    img.src = t.badge || shieldSvgDataUri(t);
+    img.alt = t.name;
+
+    const meta = document.createElement('div');
+    meta.className = 'tsdb-meta';
+    const b = document.createElement('b');
+    b.textContent = t.name;
+    const sm = document.createElement('small');
+    sm.textContent = [t.enName !== t.name ? t.enName : '', t.league || t.country].filter(Boolean).join(' · ');
+    meta.append(b, sm);
+
+    const acts = document.createElement('div');
+    acts.className = 'tsdb-acts';
+    const hb = document.createElement('button');
+    hb.type = 'button'; hb.className = 'btn'; hb.textContent = '홈 적용';
+    hb.addEventListener('click', () => applySportsDbTeam('home', t));
+    const ab = document.createElement('button');
+    ab.type = 'button'; ab.className = 'btn'; ab.textContent = '어웨이';
+    ab.addEventListener('click', () => applySportsDbTeam('away', t));
+    acts.append(hb, ab);
+
+    item.append(img, meta, acts);
+    box.appendChild(item);
+  }
+}
+
+async function runTsdbSearch() {
+  const q = $('tsdbQuery').value.trim();
+  if (!q) return;
+  if (!location.protocol.startsWith('http')) {
+    $('tsdbStatus').textContent = '실시간 팀 검색은 Vercel 배포 또는 로컬 서버 실행 시 사용할 수 있어요.';
+    return;
+  }
+  $('tsdbStatus').textContent = `'${q}' 검색 중…`;
+  try {
+    const r = await fetch(`/api/sportsdb?action=search&q=${encodeURIComponent(q)}`);
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || '검색 실패');
+    renderTsdbResults(d.teams, `'${q}'에 해당하는 축구 팀을 찾지 못했어요. 영어 이름으로도 검색해 보세요.`);
+  } catch (err) {
+    $('tsdbStatus').textContent = `검색 오류: ${err.message}`;
+  }
+}
+
+$('tsdbSearchBtn').addEventListener('click', runTsdbSearch);
+$('tsdbQuery').addEventListener('keydown', e => { if (e.key === 'Enter') runTsdbSearch(); });
+$('tsdbLeagueSel').addEventListener('change', async e => {
+  const lg = e.target.value;
+  if (!lg) return;
+  if (!location.protocol.startsWith('http')) {
+    $('tsdbStatus').textContent = '리그 불러오기는 Vercel 배포 또는 로컬 서버 실행 시 사용할 수 있어요.';
+    return;
+  }
+  $('tsdbStatus').textContent = '리그 팀 목록을 불러오는 중…';
+  try {
+    const r = await fetch(`/api/sportsdb?action=league&l=${encodeURIComponent(lg)}`);
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || '조회 실패');
+    renderTsdbResults(d.teams, '해당 리그의 팀을 찾지 못했어요.');
+  } catch (err) {
+    $('tsdbStatus').textContent = `조회 오류: ${err.message}`;
+  }
+});
 
 // 타이머 조작
 function setTimerMs(nextMs, keepRunning) {

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createDefaultState } from './public/shared.js';
+import { querySportsDb } from './api/sportsdb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -123,6 +124,16 @@ const server = http.createServer((req, res) => {
       clearInterval(keepAlive);
       set.delete(res);
     });
+    return;
+  }
+
+  // TheSportsDB 프록시 (Vercel /api/sportsdb와 동일 규격)
+  if (pathname === '/api/sportsdb' && req.method === 'GET') {
+    const action = url.searchParams.get('action') || 'search';
+    const param = action === 'league' ? url.searchParams.get('l') : url.searchParams.get('q');
+    querySportsDb(action, param)
+      .then(result => sendJson(res, result.ok ? 200 : 400, result))
+      .catch(err => sendJson(res, 502, { ok: false, error: String(err?.message || err) }));
     return;
   }
 
