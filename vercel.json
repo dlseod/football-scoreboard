@@ -1,4 +1,5 @@
 {
+  "regions": ["icn1"],
   "cleanUrls": true,
   "rewrites": [
     { "source": "/", "destination": "/control.html" },
