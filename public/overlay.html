@@ -158,7 +158,7 @@
   <div class="sb-wrap" id="sbWrap">
     <div class="league-pill" id="leaguePill" hidden></div>
     <div class="main-bar" id="mainBar">
-      <div class="badge-cell home" id="homeBadgeCell"><img id="homeLogo" alt=""></div>
+      <div class="badge-cell home" id="homeBadgeCell"><img id="homeLogo" referrerpolicy="no-referrer" alt=""></div>
       <div class="team-cell home">
         <span class="team-name" id="homeName">리버풀</span>
         <span class="cards" id="homeCards" hidden></span>
@@ -172,7 +172,7 @@
         <span class="cards" id="awayCards" hidden></span>
         <span class="team-name" id="awayName">첼시</span>
       </div>
-      <div class="badge-cell away" id="awayBadgeCell"><img id="awayLogo" alt=""></div>
+      <div class="badge-cell away" id="awayBadgeCell"><img id="awayLogo" referrerpolicy="no-referrer" alt=""></div>
 
       <div class="goal-banner" id="goalBanner">
         <span class="g-tag">GOAL!</span>
@@ -248,8 +248,13 @@ function applyState(next, serverNow) {
   const showBadges = ui.showBadges !== false;
   $('homeBadgeCell').hidden = !showBadges;
   $('awayBadgeCell').hidden = !showBadges;
-  $('homeLogo').src = state.home.logo || shieldSvgDataUri(state.home);
-  $('awayLogo').src = state.away.logo || shieldSvgDataUri(state.away);
+  const setBadgeImg = (imgEl, team) => {
+    const fallback = shieldSvgDataUri(team);
+    imgEl.onerror = () => { if (imgEl.src !== fallback) imgEl.src = fallback; };
+    imgEl.src = team.logo || fallback;
+  };
+  setBadgeImg($('homeLogo'), state.home);
+  setBadgeImg($('awayLogo'), state.away);
 
   $('homeName').textContent = state.home.name || 'HOME';
   $('awayName').textContent = state.away.name || 'AWAY';

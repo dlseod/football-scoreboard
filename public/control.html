@@ -240,15 +240,16 @@
         <select class="grow" id="homePreset" aria-label="홈 팀 프리셋"></select>
       </div>
       <div class="row">
-        <img class="logo-preview" id="homeLogoPrev" alt="">
+        <img class="logo-preview" id="homeLogoPrev" referrerpolicy="no-referrer" alt="">
         <input type="text" class="inp grow" id="homeNameInp" maxlength="20" placeholder="홈 팀 이름">
         <input type="color" id="homeColorInp" title="메인 팀 컬러">
         <input type="color" id="homeSubColorInp" title="보조 컬러">
       </div>
       <div class="row">
         <input type="file" id="homeLogoFile" accept="image/*" hidden>
-        <button type="button" class="btn" id="homeLogoBtn">🖼 엠블럼 업로드</button>
-        <button type="button" class="btn" id="homeLogoClear">기본 배지로</button>
+        <button type="button" class="btn" id="homeAutoLogoBtn">✨ 공식 엠블럼</button>
+        <button type="button" class="btn" id="homeLogoBtn">🖼 업로드</button>
+        <button type="button" class="btn" id="homeLogoClear">기본 배지</button>
       </div>
     </div>
 
@@ -273,15 +274,16 @@
         <select class="grow" id="awayPreset" aria-label="어웨이 팀 프리셋"></select>
       </div>
       <div class="row">
-        <img class="logo-preview" id="awayLogoPrev" alt="">
+        <img class="logo-preview" id="awayLogoPrev" referrerpolicy="no-referrer" alt="">
         <input type="text" class="inp grow" id="awayNameInp" maxlength="20" placeholder="어웨이 팀 이름">
         <input type="color" id="awayColorInp" title="메인 팀 컬러">
         <input type="color" id="awaySubColorInp" title="보조 컬러">
       </div>
       <div class="row">
         <input type="file" id="awayLogoFile" accept="image/*" hidden>
-        <button type="button" class="btn" id="awayLogoBtn">🖼 엠블럼 업로드</button>
-        <button type="button" class="btn" id="awayLogoClear">기본 배지로</button>
+        <button type="button" class="btn" id="awayAutoLogoBtn">✨ 공식 엠블럼</button>
+        <button type="button" class="btn" id="awayLogoBtn">🖼 업로드</button>
+        <button type="button" class="btn" id="awayLogoClear">기본 배지</button>
       </div>
     </div>
   </section>
@@ -441,6 +443,8 @@ import {
   formatClock,
   getElapsedMs,
   shieldSvgDataUri,
+  translateTeamQuery,
+  normalizeSportsDbTeam,
 } from './shared.js';
 
 const params = new URLSearchParams(location.search);
@@ -622,19 +626,15 @@ function bindTeamSide(side) {
       s.goalEvent = null;
     });
     toast(`${side === 'home' ? '홈' : '어웨이'} 팀 → ${preset.name}`);
-    // TheSportsDB에서 공식 엠블럼이 있으면 자동으로 업그레이드
-    if (location.protocol.startsWith('http')) {
-      const targetPresetId = preset.id;
-      fetch(`/api/sportsdb?action=search&q=${encodeURIComponent(preset.name)}`)
-        .then(r => r.ok ? r.json() : null)
-        .then(d => {
-          const hit = d?.teams?.find(t => t.badge);
-          if (hit && state[side].presetId === targetPresetId && !state[side].logo) {
-            mutate(s => { s[side].logo = hit.badge; }, false);
-          }
-        })
-        .catch(() => {});
-    }
+    autoFetchBadgeForSide(side, preset.name, preset.id);
+  });
+
+  $(`${side}AutoLogoBtn`).addEventListener('click', async () => {
+    const q = (state[side].name || '').trim();
+    if (!q) return;
+    toast(`'${q}' 공식 엠블럼 찾는 중…`);
+    const ok = await autoFetchBadgeForSide(side, q, null, true);
+    toast(ok ? `'${q}' 공식 엠블럼을 적용했어요!` : `'${q}' 엠블럼을 찾지 못했어요. 아래 검색창에서 영문명으로 찾아보세요.`);
   });
 
   $(`${side}NameInp`).addEventListener('input', e => {
@@ -672,6 +672,60 @@ function bindTeamSide(side) {
 bindTeamSide('home');
 bindTeamSide('away');
 
+// TheSportsDB 조회 헬퍼: 서버(/api/sportsdb) 우선 -> 실패/차단 시 브라우저 직접 조회 폴백
+const badgeCache = new Map();
+
+async function fetchSportsDb(action, param) {
+  // 1) 서버 프록시(Redis 캐시 활용) 먼저 시도
+  if (location.protocol.startsWith('http')) {
+    try {
+      const qs = action === 'league'
+        ? `action=league&l=${encodeURIComponent(param)}`
+        : `action=search&q=${encodeURIComponent(param)}`;
+      const r = await fetch(`/api/sportsdb?${qs}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok && Array.isArray(d.teams) && d.teams.length > 0) return d.teams;
+      }
+    } catch {}
+  }
+
+  // 2) 브라우저에서 TheSportsDB 공개 API 직접 호출 폴백 (CORS 허용, 데이터센터 IP 제한 우회)
+  const base = 'https://www.thesportsdb.com/api/v1/json/123';
+  const url = action === 'league'
+    ? `${base}/search_all_teams.php?l=${encodeURIComponent(param)}`
+    : `${base}/searchteams.php?t=${encodeURIComponent(translateTeamQuery(param))}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`TheSportsDB HTTP ${r.status}`);
+  const j = await r.json();
+  const list = Array.isArray(j.teams) ? j.teams : [];
+  return list
+    .filter(t => !t.strSport || String(t.strSport).toLowerCase() === 'soccer')
+    .map(normalizeSportsDbTeam)
+    .slice(0, 20);
+}
+
+async function autoFetchBadgeForSide(side, teamName, expectedPresetId = null, force = false) {
+  const key = String(teamName || '').trim().toLowerCase();
+  if (!key) return false;
+  try {
+    let badge = badgeCache.get(key);
+    if (!badge) {
+      const teams = await fetchSportsDb('search', teamName);
+      const hit = teams.find(t => t.badge);
+      badge = hit?.badge || '';
+      if (badge) badgeCache.set(key, badge);
+    }
+    if (!badge) return false;
+    if (expectedPresetId && state[side].presetId !== expectedPresetId) return false;
+    if (!force && state[side].logo) return true;
+    mutate(s => { s[side].logo = badge; }, false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // TheSportsDB 팀/리그 검색 UI
 function applySportsDbTeam(side, team) {
   mutate(s => {
@@ -702,7 +756,10 @@ function renderTsdbResults(teams, emptyMsg) {
     item.className = 'tsdb-item';
 
     const img = document.createElement('img');
-    img.src = t.badge || shieldSvgDataUri(t);
+    img.referrerPolicy = 'no-referrer';
+    const fb = shieldSvgDataUri(t);
+    img.onerror = () => { if (img.src !== fb) img.src = fb; };
+    img.src = t.badge || fb;
     img.alt = t.name;
 
     const meta = document.createElement('div');
@@ -731,16 +788,10 @@ function renderTsdbResults(teams, emptyMsg) {
 async function runTsdbSearch() {
   const q = $('tsdbQuery').value.trim();
   if (!q) return;
-  if (!location.protocol.startsWith('http')) {
-    $('tsdbStatus').textContent = '실시간 팀 검색은 Vercel 배포 또는 로컬 서버 실행 시 사용할 수 있어요.';
-    return;
-  }
   $('tsdbStatus').textContent = `'${q}' 검색 중…`;
   try {
-    const r = await fetch(`/api/sportsdb?action=search&q=${encodeURIComponent(q)}`);
-    const d = await r.json();
-    if (!r.ok || !d.ok) throw new Error(d.error || '검색 실패');
-    renderTsdbResults(d.teams, `'${q}'에 해당하는 축구 팀을 찾지 못했어요. 영어 이름으로도 검색해 보세요.`);
+    const teams = await fetchSportsDb('search', q);
+    renderTsdbResults(teams, `'${q}'에 해당하는 축구 팀을 찾지 못했어요. 영어 이름으로도 검색해 보세요.`);
   } catch (err) {
     $('tsdbStatus').textContent = `검색 오류: ${err.message}`;
   }
@@ -751,16 +802,10 @@ $('tsdbQuery').addEventListener('keydown', e => { if (e.key === 'Enter') runTsdb
 $('tsdbLeagueSel').addEventListener('change', async e => {
   const lg = e.target.value;
   if (!lg) return;
-  if (!location.protocol.startsWith('http')) {
-    $('tsdbStatus').textContent = '리그 불러오기는 Vercel 배포 또는 로컬 서버 실행 시 사용할 수 있어요.';
-    return;
-  }
   $('tsdbStatus').textContent = '리그 팀 목록을 불러오는 중…';
   try {
-    const r = await fetch(`/api/sportsdb?action=league&l=${encodeURIComponent(lg)}`);
-    const d = await r.json();
-    if (!r.ok || !d.ok) throw new Error(d.error || '조회 실패');
-    renderTsdbResults(d.teams, '해당 리그의 팀을 찾지 못했어요.');
+    const teams = await fetchSportsDb('league', lg);
+    renderTsdbResults(teams, '해당 리그의 팀을 찾지 못했어요.');
   } catch (err) {
     $('tsdbStatus').textContent = `조회 오류: ${err.message}`;
   }
@@ -1070,7 +1115,10 @@ function renderUI() {
     $(`${side}ColorInp`).value = t.color || '#111111';
     $(`${side}SubColorInp`).value = t.sub || '#ffffff';
     $(`${side}Preset`).value = t.presetId || '';
-    $(`${side}LogoPrev`).src = t.logo || shieldSvgDataUri(t);
+    const prevImg = $(`${side}LogoPrev`);
+    const fb = shieldSvgDataUri(t);
+    prevImg.onerror = () => { if (prevImg.src !== fb) prevImg.src = fb; };
+    prevImg.src = t.logo || fb;
   }
 
   const pm = PHASE_META[state.timer.phase] || PHASE_META['1H'];
