@@ -1,0 +1,1056 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>⚽ 축구 입중계 스코어보드 컨트롤러</title>
+<style>
+  :root{
+    --bg:#0b1120;--panel:#111827;--panel2:#1e293b;--line:#293548;
+    --fg:#f1f5f9;--muted:#94a3b8;--accent:#38bdf8;--ok:#22c55e;--warn:#ef4444;--amber:#f59e0b;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg);color:var(--fg);
+    font:13.5px/1.45 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+    padding:14px;
+  }
+  .wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+
+  .topbar{
+    display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;
+  }
+  .brand{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:900}
+  .conn{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#0f172a;border:1px solid var(--line);color:var(--muted)}
+  .conn .dot{width:8px;height:8px;border-radius:50%;background:var(--amber)}
+  .conn.live{color:#86efac;border-color:#14532d;background:#052e16}
+  .conn.live .dot{background:var(--ok)}
+  .conn.warn{color:#fde68a;border-color:#78350f;background:#291a05}
+  .conn.warn .dot{background:var(--amber)}
+  .room-bar{
+    display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 14px;
+    font-size:12.5px;
+  }
+  .room-bar label{color:var(--muted);font-weight:800}
+  .room-inp{width:140px;padding:5px 9px;font-family:Consolas,monospace;font-weight:700}
+  dialog.pin-dlg{
+    margin:auto;padding:0;border:1px solid var(--line);border-radius:14px;
+    background:var(--panel);color:var(--fg);width:min(360px,92vw);
+    box-shadow:0 24px 60px rgba(0,0,0,.6);
+  }
+  dialog.pin-dlg::backdrop{background:rgba(5,10,20,.76);backdrop-filter:blur(4px)}
+  .pin-body{padding:18px;display:flex;flex-direction:column;gap:12px}
+  .pin-body h3{font-size:15px;font-weight:900}
+  .pin-body p{font-size:12.5px;color:var(--muted);line-height:1.5}
+  .pin-err{font-size:12px;color:#fca5a5;font-weight:700}
+  .pin-err[hidden]{display:none}
+  .pin-acts{display:flex;justify-content:flex-end;gap:7px;margin-top:4px}
+  .top-acts{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px}
+
+  .btn{
+    cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--fg);
+    padding:7px 12px;border-radius:8px;font:700 12.5px inherit;
+    display:inline-flex;align-items:center;justify-content:center;gap:5px;
+    transition:background-color .14s,border-color .14s,transform .08s;
+  }
+  .btn:hover{border-color:#475569;background:#263449}
+  .btn:active{transform:scale(.97)}
+  .btn:disabled{opacity:.42;cursor:not-allowed}
+  .btn.pri{background:#0284c7;border-color:#0284c7;color:#fff}
+  .btn.pri:hover{background:#0369a1}
+  .btn.go{background:#16a34a;border-color:#16a34a;color:#fff}
+  .btn.go:hover{background:#15803d}
+  .btn.pause{background:#d97706;border-color:#d97706;color:#fff}
+  .btn.pause:hover{background:#b45309}
+  .btn.warn{background:#2a1215;border-color:#7f1d1d;color:#fca5a5}
+  .btn.warn:hover{background:#450a0a;border-color:#ef4444;color:#fff}
+  .btn.on{background:#0284c7;border-color:#38bdf8;color:#fff}
+
+  .preview-card{
+    background:
+      radial-gradient(circle at 20% 20%, rgba(56,189,248,.12), transparent 55%),
+      linear-gradient(135deg,#0f172a 0%,#172033 100%);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  }
+  .preview-hd{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:8px 14px;border-bottom:1px solid rgba(255,255,255,.07);
+    font-size:12px;color:var(--muted);font-weight:700;
+  }
+  .preview-frame{width:100%;height:132px;border:0;display:block;background:transparent}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:760px){.grid2{grid-template-columns:1fr}}
+
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px;display:flex;flex-direction:column;gap:11px;
+  }
+  .card.team{border-top:4px solid var(--tc,#38bdf8)}
+  .card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .card-hd h2{font-size:14px;font-weight:800;display:flex;align-items:center;gap:7px}
+  .tag{font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;background:var(--panel2);color:var(--muted)}
+
+  .score-box{
+    display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;
+    background:#0b1120;border:1px solid var(--line);border-radius:12px;padding:10px;
+  }
+  .score-val{
+    font-size:44px;font-weight:900;text-align:center;line-height:1;
+    font-variant-numeric:tabular-nums;min-width:64px;
+  }
+  .btn.goal-btn{
+    height:52px;font-size:16px;font-weight:900;border-radius:10px;
+    background:var(--tc,#0284c7);border-color:rgba(255,255,255,.22);color:#fff;
+    text-shadow:0 1px 4px rgba(0,0,0,.45);
+  }
+  .btn.goal-btn:hover{filter:brightness(1.1);background:var(--tc,#0284c7)}
+  .sub-score-btns{display:flex;flex-direction:column;gap:5px}
+  .sub-score-btns .btn{padding:5px 8px;font-size:12px}
+
+  .row{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+  .inp,select{
+    background:#0b1120;color:var(--fg);border:1px solid var(--line);border-radius:8px;
+    padding:7px 10px;font:inherit;min-width:0;
+  }
+  .inp:focus,select:focus{outline:2px solid var(--accent);border-color:var(--accent)}
+  .grow{flex:1}
+  input[type=color]{
+    width:34px;height:32px;padding:2px;background:#0b1120;
+    border:1px solid var(--line);border-radius:7px;cursor:pointer;flex:none;
+  }
+  .logo-preview{
+    width:36px;height:36px;border-radius:8px;background:#0b1120;border:1px solid var(--line);
+    padding:3px;object-fit:contain;flex:none;
+  }
+
+  .timer-hero{
+    display:flex;flex-wrap:wrap;align-items:center;gap:12px;
+    background:#0b1120;border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+  }
+  .big-clock{
+    font-size:38px;font-weight:900;letter-spacing:.02em;
+    font-variant-numeric:tabular-nums;min-width:130px;
+  }
+  .big-extra{font-size:18px;font-weight:900;color:#fde047;margin-left:6px}
+  .big-added{font-size:16px;font-weight:900;background:#e11d48;color:#fff;padding:3px 9px;border-radius:7px;margin-left:6px}
+  .play-btn{height:48px;min-width:150px;font-size:15px;font-weight:900;border-radius:10px}
+  .nudge{display:flex;gap:5px;flex-wrap:wrap;margin-left:auto}
+  .nudge .btn{padding:8px 10px;font-size:12.5px}
+
+  .sec-lbl{font-size:11.5px;font-weight:800;color:var(--muted);margin-bottom:4px}
+  .pill-row{display:flex;flex-wrap:wrap;gap:5px}
+  .pill-row .btn{padding:6px 10px;font-size:12px}
+  .num-inp{width:64px;text-align:center;font-variant-numeric:tabular-nums}
+
+  .opts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+  .tg{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:9px;background:#0b1120;border:1px solid var(--line);cursor:pointer;font-weight:700;font-size:12.5px}
+  .tg input{width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
+
+  .obs-box{
+    display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+    background:#0b1120;border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+    font-size:12.5px;color:var(--muted);
+  }
+  .obs-url{
+    flex:1;min-width:220px;font-family:Consolas,monospace;color:#7dd3fc;
+    background:#111827;padding:6px 10px;border-radius:7px;border:1px solid var(--line);
+    user-select:all;
+  }
+  .toast{
+    position:fixed;bottom:18px;left:50%;transform:translateX(-50%);
+    background:#0f172a;border:1px solid #38bdf8;color:#e0f2fe;
+    padding:9px 16px;border-radius:999px;font-weight:800;font-size:13px;
+    box-shadow:0 12px 32px rgba(0,0,0,.45);opacity:0;pointer-events:none;
+    transition:opacity .2s;z-index:99;
+  }
+  .toast.show{opacity:1}
+  .keys-hint{font-size:11.5px;color:var(--muted)}
+  kbd{background:#1e293b;border:1px solid #334155;border-radius:4px;padding:1px 5px;font:700 11px Consolas,monospace;color:#e2e8f0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">⚽ 축구 입중계 스코어보드</div>
+    <div class="conn" id="connBadge"><span class="dot"></span><span id="connTxt">연결 확인 중…</span></div>
+    <div class="top-acts">
+      <button type="button" class="btn" id="pinBtn">🔓 편집 암호 설정</button>
+      <button type="button" class="btn" id="undoBtn" disabled>↶ 실행 취소</button>
+      <button type="button" class="btn" id="swapBtn">⇄ 홈/어웨이 교체</button>
+      <button type="button" class="btn warn" id="resetMatchBtn">↺ 경기 초기화</button>
+    </div>
+  </header>
+
+  <section class="room-bar">
+    <label for="roomInp">방 코드</label>
+    <input type="text" class="inp room-inp" id="roomInp" maxlength="32" placeholder="예: main">
+    <button type="button" class="btn" id="roomGoBtn">이동</button>
+    <button type="button" class="btn" id="roomNewBtn">+ 새 방 만들기</button>
+    <span style="color:var(--muted);font-size:12px;margin-left:auto" id="roomHint">유튜버별 방 코드를 나누어 여러 방송에서 독립 사용할 수 있어요</span>
+  </section>
+
+  <section class="preview-card">
+    <div class="preview-hd">
+      <span>📺 OBS 라이브 미리보기 (실제 방송 화면과 동일)</span>
+      <span class="keys-hint">단축키: <kbd>Space</kbd> 시작/정지 · <kbd>Q</kbd>/<kbd>A</kbd> 홈 ±1 · <kbd>P</kbd>/<kbd>L</kbd> 어웨이 ±1 · <kbd>←</kbd>/<kbd>→</kbd> ±1초 · <kbd>Ctrl+Z</kbd> 되돌리기</span>
+    </div>
+    <iframe class="preview-frame" id="previewFrame" src="./overlay.html" title="스코어보드 미리보기"></iframe>
+  </section>
+
+  <!-- 홈 / 어웨이 팀 조작 -->
+  <section class="grid2">
+    <div class="card team" id="homeCard">
+      <div class="card-hd">
+        <h2>홈 팀 <span class="tag">HOME</span></h2>
+        <div class="row">
+          <span class="tag" id="homeRcTag">퇴장 0</span>
+          <button type="button" class="btn" id="homeRcAdd" style="padding:3px 8px;font-size:11.5px">🟥 +1</button>
+          <button type="button" class="btn" id="homeRcSub" style="padding:3px 8px;font-size:11.5px">-1</button>
+        </div>
+      </div>
+      <div class="score-box">
+        <button type="button" class="btn goal-btn" id="homeGoalBtn">+1 골</button>
+        <div class="score-val" id="homeScoreVal">0</div>
+        <div class="sub-score-btns">
+          <button type="button" class="btn" id="homeSubBtn">-1 점수</button>
+          <button type="button" class="btn warn" id="homeVarBtn">VAR 취소</button>
+        </div>
+      </div>
+      <div class="row">
+        <select class="grow" id="homePreset" aria-label="홈 팀 프리셋"></select>
+      </div>
+      <div class="row">
+        <img class="logo-preview" id="homeLogoPrev" alt="">
+        <input type="text" class="inp grow" id="homeNameInp" maxlength="20" placeholder="홈 팀 이름">
+        <input type="color" id="homeColorInp" title="메인 팀 컬러">
+        <input type="color" id="homeSubColorInp" title="보조 컬러">
+      </div>
+      <div class="row">
+        <input type="file" id="homeLogoFile" accept="image/*" hidden>
+        <button type="button" class="btn" id="homeLogoBtn">🖼 엠블럼 업로드</button>
+        <button type="button" class="btn" id="homeLogoClear">기본 배지로</button>
+      </div>
+    </div>
+
+    <div class="card team" id="awayCard">
+      <div class="card-hd">
+        <h2>어웨이 팀 <span class="tag">AWAY</span></h2>
+        <div class="row">
+          <span class="tag" id="awayRcTag">퇴장 0</span>
+          <button type="button" class="btn" id="awayRcAdd" style="padding:3px 8px;font-size:11.5px">🟥 +1</button>
+          <button type="button" class="btn" id="awayRcSub" style="padding:3px 8px;font-size:11.5px">-1</button>
+        </div>
+      </div>
+      <div class="score-box">
+        <button type="button" class="btn goal-btn" id="awayGoalBtn">+1 골</button>
+        <div class="score-val" id="awayScoreVal">0</div>
+        <div class="sub-score-btns">
+          <button type="button" class="btn" id="awaySubBtn">-1 점수</button>
+          <button type="button" class="btn warn" id="awayVarBtn">VAR 취소</button>
+        </div>
+      </div>
+      <div class="row">
+        <select class="grow" id="awayPreset" aria-label="어웨이 팀 프리셋"></select>
+      </div>
+      <div class="row">
+        <img class="logo-preview" id="awayLogoPrev" alt="">
+        <input type="text" class="inp grow" id="awayNameInp" maxlength="20" placeholder="어웨이 팀 이름">
+        <input type="color" id="awayColorInp" title="메인 팀 컬러">
+        <input type="color" id="awaySubColorInp" title="보조 컬러">
+      </div>
+      <div class="row">
+        <input type="file" id="awayLogoFile" accept="image/*" hidden>
+        <button type="button" class="btn" id="awayLogoBtn">🖼 엠블럼 업로드</button>
+        <button type="button" class="btn" id="awayLogoClear">기본 배지로</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 타이머 & 경기 단계 -->
+  <section class="card">
+    <div class="card-hd">
+      <h2>⏱ 경기 시계 · 싱크 보정</h2>
+      <span class="tag" id="phaseStatusTag">전반 · 정지</span>
+    </div>
+
+    <div class="timer-hero">
+      <div style="display:flex;align-items:baseline">
+        <span class="big-clock" id="bigClock">00:00</span>
+        <span class="big-extra" id="bigExtra" hidden></span>
+        <span class="big-added" id="bigAdded" hidden></span>
+      </div>
+      <button type="button" class="btn go play-btn" id="playPauseBtn">▶ 시작</button>
+      <div class="nudge">
+        <button type="button" class="btn" data-nudge="-60">-1분</button>
+        <button type="button" class="btn" data-nudge="-10">-10초</button>
+        <button type="button" class="btn" data-nudge="-1">-1초</button>
+        <button type="button" class="btn" data-nudge="1">+1초</button>
+        <button type="button" class="btn" data-nudge="10">+10초</button>
+        <button type="button" class="btn" data-nudge="60">+1분</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-lbl">경기 단계 원클릭 전환 (전반/후반 시작 시 시간 자동 세팅)</div>
+      <div class="pill-row" id="phaseBtns">
+        <button type="button" class="btn" data-phase="PRE">경기 전</button>
+        <button type="button" class="btn" data-phase="1H">전반 (00:00)</button>
+        <button type="button" class="btn" data-phase="HT">하프타임 (HT)</button>
+        <button type="button" class="btn" data-phase="2H">후반 (45:00)</button>
+        <button type="button" class="btn" data-phase="ET1">연장 전반 (90:00)</button>
+        <button type="button" class="btn" data-phase="ET2">연장 후반 (105:00)</button>
+        <button type="button" class="btn" data-phase="FT">경기 종료 (FT)</button>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div>
+        <div class="sec-lbl">추가시간 (+N분)</div>
+        <div class="pill-row" id="addedBtns">
+          <button type="button" class="btn" data-added="0">없음</button>
+          <button type="button" class="btn" data-added="1">+1</button>
+          <button type="button" class="btn" data-added="2">+2</button>
+          <button type="button" class="btn" data-added="3">+3</button>
+          <button type="button" class="btn" data-added="4">+4</button>
+          <button type="button" class="btn" data-added="5">+5</button>
+          <button type="button" class="btn" data-added="6">+6</button>
+          <button type="button" class="btn" data-added="7">+7</button>
+          <button type="button" class="btn" data-added="8">+8</button>
+          <button type="button" class="btn" data-added="10">+10</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-lbl">특정 분:초로 바로 맞추기 (중계 화면 시간과 1초 만에 싱크)</div>
+        <div class="row">
+          <input type="number" class="inp num-inp" id="jumpMin" min="0" max="140" value="0" aria-label="분">
+          <span>분</span>
+          <input type="number" class="inp num-inp" id="jumpSec" min="0" max="59" value="0" aria-label="초">
+          <span>초</span>
+          <button type="button" class="btn pri" id="jumpApplyBtn">시간 맞춤</button>
+          <select id="stoppageStyleSel" aria-label="추가시간 표시 방식" style="margin-left:auto">
+            <option value="cap">45:00 +01:20 (방송 표준)</option>
+            <option value="continuous">46:20 (연속 카운트)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 표시 옵션 & OBS 연결 -->
+  <section class="card">
+    <div class="card-hd">
+      <h2>⚙ 표시 설정 &amp; OBS 연결</h2>
+    </div>
+    <div class="opts-grid">
+      <label class="tg"><span>엠블럼(로고) 표시</span><input type="checkbox" id="chkBadges"></label>
+      <label class="tg"><span>전반/후반 단계 표시</span><input type="checkbox" id="chkPhase"></label>
+      <label class="tg"><span>GOAL! 득점 배너 연출</span><input type="checkbox" id="chkGoalFlash"></label>
+      <label class="tg"><span>키보드 단축키 사용</span><input type="checkbox" id="chkHotkeys" checked></label>
+    </div>
+    <div class="row">
+      <label for="leagueTagInp" style="font-weight:700;color:var(--muted)">상단 대회 배지(선택)</label>
+      <input type="text" class="inp" id="leagueTagInp" maxlength="24" placeholder="예: EPL, UCL, K리그 (비우면 숨김)" style="width:240px">
+      <label for="scaleRng" style="font-weight:700;color:var(--muted);margin-left:auto">크기</label>
+      <input type="range" id="scaleRng" min="75" max="135" step="5" value="100" style="width:140px;accent-color:var(--accent)">
+      <span id="scaleVal" style="font-weight:800;min-width:44px;text-align:right">100%</span>
+    </div>
+    <div class="obs-box">
+      <strong style="color:var(--fg)">OBS 브라우저 소스 URL</strong>
+      <span class="obs-url" id="obsUrlTxt"></span>
+      <button type="button" class="btn pri" id="copyObsBtn">주소 복사</button>
+      <span style="font-size:11.5px">권장 크기: <b>너비 820 × 높이 150</b></span>
+    </div>
+    <div class="obs-box" id="lanBox" hidden>
+      <strong style="color:var(--fg)">📱 스마트폰·태블릿 리모컨</strong>
+      <span class="obs-url" id="lanUrlTxt"></span>
+      <button type="button" class="btn" id="copyLanBtn">주소 복사</button>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<dialog class="pin-dlg" id="pinDialog">
+  <form class="pin-body" id="pinForm" method="dialog">
+    <h3 id="pinTitle">🔒 편집 암호 입력</h3>
+    <p id="pinDesc">이 방은 편집 암호로 보호되어 있어요. 암호를 입력해야 점수와 타이머를 조작할 수 있습니다.</p>
+    <input type="password" class="inp" id="pinInput" maxlength="24" placeholder="암호 입력 (예: 1234)" autocomplete="off">
+    <div class="pin-err" id="pinErr" hidden></div>
+    <div class="pin-acts">
+      <button type="button" class="btn" id="pinClearBtn" hidden>암호 해제</button>
+      <button type="button" class="btn" id="pinCancelBtn">취소</button>
+      <button type="submit" class="btn pri" id="pinSubmitBtn">확인</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module">
+import {
+  TEAM_GROUPS,
+  PHASE_META,
+  createDefaultState,
+  findPreset,
+  formatClock,
+  getElapsedMs,
+  shieldSvgDataUri,
+} from './shared.js';
+
+const params = new URLSearchParams(location.search);
+const ROOM = (params.get('room') || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+const STATIC_MODE = params.get('static') === '1';
+const STORAGE_KEY = `football-scoreboard-state-v1:${ROOM}`;
+const PIN_SESSION_KEY = `football-scoreboard-pin-v1:${ROOM}`;
+const CH_NAME = `football-scoreboard-v1:${ROOM}`;
+const API_URL = `/api/state?room=${encodeURIComponent(ROOM)}`;
+const $ = id => document.getElementById(id);
+
+let state = createDefaultState();
+let history = [];
+let serverMode = 'offline'; // 'local' | 'vercel' | 'offline'
+let roomHasPin = false;
+let currentPin = '';
+try { currentPin = sessionStorage.getItem(PIN_SESSION_KEY) || ''; } catch {}
+let clockOffsetMs = 0;
+let bc = null;
+try { bc = new BroadcastChannel(CH_NAME); } catch {}
+
+$('roomInp').value = ROOM;
+$('previewFrame').src = `./overlay.html?room=${encodeURIComponent(ROOM)}${STATIC_MODE ? '&static=1' : ''}`;
+
+function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+}
+
+function nowServer() { return Date.now() + clockOffsetMs; }
+
+function pushHistory() {
+  history.push(clone(state));
+  if (history.length > 25) history.shift();
+  $('undoBtn').disabled = history.length === 0;
+}
+
+async function commitState(recordUndo = true) {
+  state.updatedAt = nowServer();
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+  try { bc?.postMessage({ state, serverNow: nowServer() }); } catch {}
+  renderUI();
+
+  if (location.protocol.startsWith('http')) {
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (currentPin) headers['x-room-pin'] = currentPin;
+      const r = await fetch(API_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ state }),
+      });
+      if (r.status === 403) {
+        roomHasPin = true;
+        updatePinButton();
+        openPinDialog('unlock');
+        toast('편집 암호가 필요해요');
+        return;
+      }
+      if (r.ok) {
+        const d = await r.json();
+        if (typeof d.serverNow === 'number') clockOffsetMs = d.serverNow - Date.now();
+        roomHasPin = Boolean(d.hasPin);
+        updatePinButton();
+      }
+    } catch {}
+  }
+  if (!recordUndo) $('undoBtn').disabled = history.length === 0;
+}
+
+function mutate(fn, recordUndo = true) {
+  if (recordUndo) pushHistory();
+  fn(state);
+  commitState(recordUndo);
+}
+
+// 프리셋 셀렉트 채우기
+function populatePresets(sel) {
+  sel.textContent = '';
+  const customOpt = document.createElement('option');
+  customOpt.value = '';
+  customOpt.textContent = '— 팀 프리셋 선택 (직접 입력 가능) —';
+  sel.appendChild(customOpt);
+  for (const grp of TEAM_GROUPS) {
+    const og = document.createElement('optgroup');
+    og.label = grp.league;
+    for (const t of grp.teams) {
+      const o = document.createElement('option');
+      o.value = t.id;
+      o.textContent = `${t.name} (${t.short})`;
+      og.appendChild(o);
+    }
+    sel.appendChild(og);
+  }
+}
+populatePresets($('homePreset'));
+populatePresets($('awayPreset'));
+
+function resizeLogoFile(file) {
+  return new Promise((res, rej) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 144;
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.width * k));
+        cv.height = Math.max(1, Math.round(img.height * k));
+        const ctx = cv.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        res(cv.toDataURL('image/png'));
+      };
+      img.onerror = () => rej(new Error('이미지를 읽지 못했어요.'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => rej(new Error('파일을 열지 못했어요.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function bindTeamSide(side) {
+  const other = side === 'home' ? 'away' : 'home';
+  $(`${side}GoalBtn`).addEventListener('click', () => {
+    mutate(s => {
+      s[side].score = Math.min(99, (s[side].score || 0) + 1);
+      s.goalEvent = {
+        side,
+        teamName: s[side].name,
+        color: s[side].color,
+        ts: nowServer(),
+      };
+    });
+    toast(`⚽ ${state[side].name} 득점! (${state.home.score} - ${state.away.score})`);
+  });
+
+  $(`${side}SubBtn`).addEventListener('click', () => {
+    mutate(s => {
+      s[side].score = Math.max(0, (s[side].score || 0) - 1);
+      s.goalEvent = null;
+    });
+  });
+
+  $(`${side}VarBtn`).addEventListener('click', () => {
+    if ((state[side].score || 0) <= 0) return;
+    mutate(s => {
+      s[side].score = Math.max(0, (s[side].score || 0) - 1);
+      s.goalEvent = null;
+    });
+    toast(`📺 VAR 득점 취소 (${state[side].name})`);
+  });
+
+  $(`${side}RcAdd`).addEventListener('click', () => {
+    mutate(s => { s[side].redCards = Math.min(4, (s[side].redCards || 0) + 1); });
+  });
+  $(`${side}RcSub`).addEventListener('click', () => {
+    mutate(s => { s[side].redCards = Math.max(0, (s[side].redCards || 0) - 1); });
+  });
+
+  $(`${side}Preset`).addEventListener('change', e => {
+    const preset = findPreset(e.target.value);
+    if (!preset) return;
+    mutate(s => {
+      s[side].presetId = preset.id;
+      s[side].name = preset.name;
+      s[side].short = preset.short;
+      s[side].color = preset.color;
+      s[side].sub = preset.sub;
+      s[side].pattern = preset.pattern;
+      s[side].logo = ''; // 프리셋 변경 시 이전 팀 로고가 남는 찐빠 방지!
+      s.goalEvent = null;
+    });
+    toast(`${side === 'home' ? '홈' : '어웨이'} 팀 → ${preset.name}`);
+  });
+
+  $(`${side}NameInp`).addEventListener('input', e => {
+    mutate(s => {
+      s[side].name = e.target.value;
+      s[side].presetId = '';
+    }, false);
+  });
+  $(`${side}ColorInp`).addEventListener('input', e => {
+    mutate(s => { s[side].color = e.target.value; }, false);
+  });
+  $(`${side}SubColorInp`).addEventListener('input', e => {
+    mutate(s => { s[side].sub = e.target.value; }, false);
+  });
+
+  const fileIn = $(`${side}LogoFile`);
+  $(`${side}LogoBtn`).addEventListener('click', () => fileIn.click());
+  fileIn.addEventListener('change', async () => {
+    const f = fileIn.files?.[0];
+    fileIn.value = '';
+    if (!f) return;
+    try {
+      const dataUrl = await resizeLogoFile(f);
+      mutate(s => { s[side].logo = dataUrl; });
+      toast('엠블럼을 적용했어요');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+  $(`${side}LogoClear`).addEventListener('click', () => {
+    mutate(s => { s[side].logo = ''; });
+    toast('기본 팀 컬러 배지로 바꿨어요');
+  });
+}
+bindTeamSide('home');
+bindTeamSide('away');
+
+// 타이머 조작
+function setTimerMs(nextMs, keepRunning) {
+  const clamped = Math.max(0, Math.round(nextMs));
+  state.timer.accumulatedMs = clamped;
+  state.timer.running = keepRunning;
+  state.timer.startedAt = keepRunning ? nowServer() : null;
+}
+
+$('playPauseBtn').addEventListener('click', () => {
+  const pm = PHASE_META[state.timer.phase] || PHASE_META['1H'];
+  if (pm.freezeClock) {
+    // 경기 전/HT/FT 상태에서 시작 누르면 자연스럽게 전반/후반으로 전환
+    mutate(s => {
+      if (s.timer.phase === 'PRE') {
+        s.timer.phase = '1H';
+        setTimerMs(0, true);
+      } else if (s.timer.phase === 'HT') {
+        s.timer.phase = '2H';
+        s.timer.addedMin = 0;
+        setTimerMs(45 * 60 * 1000, true);
+      } else {
+        s.timer.phase = '1H';
+        setTimerMs(getElapsedMs(s.timer, nowServer()), true);
+      }
+    });
+    return;
+  }
+  mutate(s => {
+    const elapsed = getElapsedMs(s.timer, nowServer());
+    setTimerMs(elapsed, !s.timer.running);
+  });
+});
+
+document.querySelectorAll('[data-nudge]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const deltaMs = Number(btn.dataset.nudge) * 1000;
+    mutate(s => {
+      const elapsed = getElapsedMs(s.timer, nowServer());
+      setTimerMs(elapsed + deltaMs, s.timer.running);
+    });
+  });
+});
+
+document.querySelectorAll('[data-phase]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const nextPhase = btn.dataset.phase;
+    const pm = PHASE_META[nextPhase];
+    if (!pm) return;
+    mutate(s => {
+      s.timer.phase = nextPhase;
+      s.timer.addedMin = 0;
+      s.goalEvent = null;
+      setTimerMs(pm.baseMin * 60 * 1000, false);
+    });
+    toast(`경기 단계: ${pm.label}`);
+  });
+});
+
+document.querySelectorAll('[data-added]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const n = Number(btn.dataset.added);
+    mutate(s => { s.timer.addedMin = n; });
+  });
+});
+
+$('jumpApplyBtn').addEventListener('click', () => {
+  const m = Math.max(0, Math.min(180, Number($('jumpMin').value) || 0));
+  const sec = Math.max(0, Math.min(59, Number($('jumpSec').value) || 0));
+  mutate(s => {
+    if (PHASE_META[s.timer.phase]?.freezeClock) s.timer.phase = m >= 45 ? '2H' : '1H';
+    setTimerMs((m * 60 + sec) * 1000, s.timer.running);
+  });
+  toast(`시간을 ${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}로 맞췄어요`);
+});
+
+$('stoppageStyleSel').addEventListener('change', e => {
+  mutate(s => { s.timer.stoppageStyle = e.target.value; });
+});
+
+// 표시 옵션
+$('chkBadges').addEventListener('change', e => mutate(s => { s.ui.showBadges = e.target.checked; }));
+$('chkPhase').addEventListener('change', e => mutate(s => { s.ui.showPhase = e.target.checked; }));
+$('chkGoalFlash').addEventListener('change', e => mutate(s => { s.ui.showGoalFlash = e.target.checked; }));
+$('leagueTagInp').addEventListener('input', e => mutate(s => { s.ui.leagueTag = e.target.value; }, false));
+$('scaleRng').addEventListener('input', e => {
+  const pct = Number(e.target.value);
+  $('scaleVal').textContent = `${pct}%`;
+  mutate(s => { s.ui.scale = pct / 100; }, false);
+});
+
+// 상단 안전 버튼
+$('undoBtn').addEventListener('click', () => {
+  if (!history.length) return;
+  state = history.pop();
+  state.goalEvent = null;
+  commitState(false);
+  toast('직전 상태로 되돌렸어요');
+});
+
+$('swapBtn').addEventListener('click', () => {
+  mutate(s => {
+    const tmp = s.home;
+    s.home = s.away;
+    s.away = tmp;
+    s.goalEvent = null;
+  });
+  toast('홈 · 어웨이 위치를 바꿨어요');
+});
+
+$('resetMatchBtn').addEventListener('click', () => {
+  if (!confirm('점수·퇴장·타이머를 0:0 전반전 시작 상태로 초기화할까요? (팀 이름·로고는 유지됩니다)')) return;
+  mutate(s => {
+    s.home.score = 0;
+    s.away.score = 0;
+    s.home.redCards = 0;
+    s.away.redCards = 0;
+    s.timer.phase = '1H';
+    s.timer.addedMin = 0;
+    s.goalEvent = null;
+    setTimerMs(0, false);
+  });
+  toast('경기를 초기화했어요');
+});
+
+// 키보드 단축키
+window.addEventListener('keydown', e => {
+  if (!$('chkHotkeys').checked) return;
+  const tag = (e.target?.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    $('undoBtn').click();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); $('playPauseBtn').click(); }
+  else if (e.key.toLowerCase() === 'q') $('homeGoalBtn').click();
+  else if (e.key.toLowerCase() === 'a') $('homeSubBtn').click();
+  else if (e.key.toLowerCase() === 'p') $('awayGoalBtn').click();
+  else if (e.key.toLowerCase() === 'l') $('awaySubBtn').click();
+  else if (e.key === 'ArrowLeft') document.querySelector('[data-nudge="-1"]').click();
+  else if (e.key === 'ArrowRight') document.querySelector('[data-nudge="1"]').click();
+});
+
+// 방 이동 / 새 방 만들기
+function goToRoom(raw) {
+  const next = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+  const u = new URL(location.href);
+  if (next === 'default') u.searchParams.delete('room');
+  else u.searchParams.set('room', next);
+  location.href = u.href;
+}
+$('roomGoBtn').addEventListener('click', () => goToRoom($('roomInp').value));
+$('roomInp').addEventListener('keydown', e => { if (e.key === 'Enter') goToRoom($('roomInp').value); });
+$('roomNewBtn').addEventListener('click', () => {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  goToRoom(code);
+});
+
+// 편집 암호(PIN) 모달
+let pinDialogMode = 'unlock'; // 'unlock' | 'set'
+const pinDialog = $('pinDialog');
+
+function updatePinButton() {
+  const b = $('pinBtn');
+  if (!location.protocol.startsWith('http')) {
+    b.hidden = true;
+    return;
+  }
+  b.hidden = false;
+  b.textContent = roomHasPin ? '🔒 암호 변경/해제' : '🔓 편집 암호 설정';
+}
+
+function openPinDialog(mode) {
+  pinDialogMode = mode;
+  $('pinErr').hidden = true;
+  $('pinInput').value = '';
+  if (mode === 'unlock') {
+    $('pinTitle').textContent = '🔒 편집 암호 입력';
+    $('pinDesc').textContent = `방 '${ROOM}'은 편집 암호로 보호되어 있어요. 암호를 입력해야 조작할 수 있습니다.`;
+    $('pinInput').placeholder = '설정된 암호를 입력하세요';
+    $('pinClearBtn').hidden = true;
+    $('pinCancelBtn').hidden = false;
+  } else {
+    $('pinTitle').textContent = roomHasPin ? '🔒 편집 암호 변경' : '🔓 편집 암호 설정';
+    $('pinDesc').textContent = '암호를 설정하면 이 방의 리모컨 조작 시 암호 입력이 필요합니다. (OBS 오버레이 주소는 암호 없이 그대로 표시됩니다)';
+    $('pinInput').placeholder = '새 암호 입력 (예: 1234)';
+    $('pinClearBtn').hidden = !roomHasPin;
+    $('pinCancelBtn').hidden = false;
+  }
+  if (!pinDialog.open) pinDialog.showModal();
+  $('pinInput').focus();
+}
+
+$('pinBtn').addEventListener('click', () => openPinDialog('set'));
+$('pinCancelBtn').addEventListener('click', () => pinDialog.close());
+
+$('pinClearBtn').addEventListener('click', async () => {
+  const headers = { 'Content-Type': 'application/json' };
+  if (currentPin) headers['x-room-pin'] = currentPin;
+  try {
+    const r = await fetch(API_URL, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'set-pin', newPin: '' }),
+    });
+    if (r.status === 403) {
+      $('pinErr').textContent = '먼저 기존 암호로 잠금을 해제해 주세요.';
+      $('pinErr').hidden = false;
+      return;
+    }
+    if (r.ok) {
+      roomHasPin = false;
+      currentPin = '';
+      try { sessionStorage.removeItem(PIN_SESSION_KEY); } catch {}
+      updatePinButton();
+      pinDialog.close();
+      toast('편집 암호를 해제했어요');
+    }
+  } catch {
+    $('pinErr').textContent = '서버와 통신하지 못했어요.';
+    $('pinErr').hidden = false;
+  }
+});
+
+$('pinForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const val = $('pinInput').value.trim();
+  if (!val) {
+    $('pinErr').textContent = '암호를 입력해 주세요.';
+    $('pinErr').hidden = false;
+    return;
+  }
+  try {
+    if (pinDialogMode === 'unlock') {
+      const r = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify', pin: val }),
+      });
+      if (!r.ok) {
+        $('pinErr').textContent = '암호가 일치하지 않아요.';
+        $('pinErr').hidden = false;
+        return;
+      }
+      currentPin = val;
+      try { sessionStorage.setItem(PIN_SESSION_KEY, val); } catch {}
+      pinDialog.close();
+      toast('🔓 잠금이 해제되었어요');
+    } else {
+      const headers = { 'Content-Type': 'application/json' };
+      if (currentPin) headers['x-room-pin'] = currentPin;
+      const r = await fetch(API_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'set-pin', newPin: val }),
+      });
+      if (r.status === 403) {
+        $('pinErr').textContent = '기존 암호가 확인되지 않았어요. 먼저 잠금을 해제해 주세요.';
+        $('pinErr').hidden = false;
+        return;
+      }
+      if (r.ok) {
+        roomHasPin = true;
+        currentPin = val;
+        try { sessionStorage.setItem(PIN_SESSION_KEY, val); } catch {}
+        updatePinButton();
+        pinDialog.close();
+        toast('🔒 편집 암호를 저장했어요');
+      }
+    }
+  } catch {
+    $('pinErr').textContent = '서버와 통신하지 못했어요.';
+    $('pinErr').hidden = false;
+  }
+});
+
+// OBS URL 복사
+const roomSuffix = ROOM === 'default' ? '' : `?room=${encodeURIComponent(ROOM)}`;
+const obsUrl = location.protocol.startsWith('http')
+  ? `${location.origin}/overlay${roomSuffix}`
+  : new URL(`./overlay.html${roomSuffix}`, location.href).href;
+$('obsUrlTxt').textContent = obsUrl;
+$('copyObsBtn').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(obsUrl); toast('OBS 주소를 복사했어요!'); }
+  catch { toast('주소를 드래그해서 복사해 주세요'); }
+});
+$('copyLanBtn').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('lanUrlTxt').textContent); toast('모바일 리모컨 주소를 복사했어요!'); }
+  catch {}
+});
+
+function renderUI() {
+  for (const side of ['home', 'away']) {
+    const t = state[side];
+    $(`${side}Card`).style.setProperty('--tc', t.color || '#38bdf8');
+    $(`${side}ScoreVal`).textContent = String(t.score ?? 0);
+    $(`${side}RcTag`).textContent = `퇴장 ${t.redCards || 0}`;
+    if (document.activeElement !== $(`${side}NameInp`)) $(`${side}NameInp`).value = t.name || '';
+    $(`${side}ColorInp`).value = t.color || '#111111';
+    $(`${side}SubColorInp`).value = t.sub || '#ffffff';
+    $(`${side}Preset`).value = t.presetId || '';
+    $(`${side}LogoPrev`).src = t.logo || shieldSvgDataUri(t);
+  }
+
+  const pm = PHASE_META[state.timer.phase] || PHASE_META['1H'];
+  $('phaseStatusTag').textContent = `${pm.label} · ${state.timer.running ? '진행 중' : '정지'}`;
+  const playBtn = $('playPauseBtn');
+  if (state.timer.running) {
+    playBtn.textContent = '⏸ 일시정지';
+    playBtn.classList.remove('go');
+    playBtn.classList.add('pause');
+  } else {
+    playBtn.textContent = state.timer.phase === 'HT' ? '▶ 후반 시작' : '▶ 시작';
+    playBtn.classList.add('go');
+    playBtn.classList.remove('pause');
+  }
+
+  document.querySelectorAll('[data-phase]').forEach(b => b.classList.toggle('on', b.dataset.phase === state.timer.phase));
+  document.querySelectorAll('[data-added]').forEach(b => b.classList.toggle('on', Number(b.dataset.added) === (state.timer.addedMin || 0)));
+  $('stoppageStyleSel').value = state.timer.stoppageStyle || 'cap';
+
+  $('chkBadges').checked = state.ui?.showBadges !== false;
+  $('chkPhase').checked = state.ui?.showPhase !== false;
+  $('chkGoalFlash').checked = state.ui?.showGoalFlash !== false;
+  if (document.activeElement !== $('leagueTagInp')) $('leagueTagInp').value = state.ui?.leagueTag || '';
+  const pct = Math.round((Number(state.ui?.scale) || 1) * 100);
+  $('scaleRng').value = String(pct);
+  $('scaleVal').textContent = `${pct}%`;
+
+  renderClock();
+}
+
+function renderClock() {
+  const c = formatClock(state.timer, nowServer());
+  $('bigClock').textContent = c.main;
+  $('bigExtra').hidden = !c.extra;
+  $('bigExtra').textContent = c.extra || '';
+  $('bigAdded').hidden = !c.addedTag;
+  $('bigAdded').textContent = c.addedTag || '';
+}
+
+// 초기 상태 불러오기 (서버 우선 -> 로컬 저장소 폴백)
+async function init() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved && saved.home && saved.away) state = saved;
+  } catch {}
+
+  if (location.protocol.startsWith('http')) {
+    try {
+      const r = await fetch(API_URL, { cache: 'no-store' });
+      if (r.ok) {
+        const d = await r.json();
+        if (d.state) state = d.state;
+        if (typeof d.serverNow === 'number') clockOffsetMs = d.serverNow - Date.now();
+        serverMode = d.mode || 'vercel';
+        roomHasPin = Boolean(d.hasPin);
+        updatePinButton();
+
+        if (d.storage === 'memory') {
+          $('connBadge').classList.add('warn');
+          $('connTxt').textContent = '임시 메모리 (Vercel Redis 연결 권장)';
+        } else if (d.storage === 'redis') {
+          $('connBadge').classList.add('live');
+          $('connTxt').textContent = '클라우드 실시간 저장됨 (Redis)';
+        } else {
+          $('connBadge').classList.add('live');
+          $('connTxt').textContent = '로컬 실시간 서버 연결됨';
+        }
+
+        if (Array.isArray(d.lanIps) && d.lanIps.length) {
+          $('lanBox').hidden = false;
+          $('lanUrlTxt').textContent = `http://${d.lanIps[0]}:${d.port}/control${roomSuffix}`;
+        }
+
+        if (roomHasPin && !STATIC_MODE) {
+          // 세션에 저장된 PIN 유효성 확인
+          let valid = false;
+          if (currentPin) {
+            const vr = await fetch(API_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'verify', pin: currentPin }),
+            }).catch(() => null);
+            valid = Boolean(vr && vr.ok);
+          }
+          if (!valid) openPinDialog('unlock');
+        }
+      }
+    } catch {}
+
+    // 다른 기기(폰/다른 탭)에서 조작 시 즉시 반영
+    if (!STATIC_MODE) {
+      if (serverMode === 'local') {
+        const es = new EventSource(`/events?room=${encodeURIComponent(ROOM)}`);
+        es.onmessage = e => {
+          try {
+            const msg = JSON.parse(e.data);
+            if (msg?.state && msg.state.updatedAt !== state.updatedAt) {
+              state = msg.state;
+              if (typeof msg.serverNow === 'number') clockOffsetMs = msg.serverNow - Date.now();
+              renderUI();
+            }
+          } catch {}
+        };
+      } else {
+        setInterval(async () => {
+          if (document.hidden) return;
+          try {
+            const r = await fetch(`${API_URL}&since=${state.updatedAt || 0}`, { cache: 'no-store' });
+            if (!r.ok) return;
+            const d = await r.json();
+            if (typeof d.serverNow === 'number') clockOffsetMs = d.serverNow - Date.now();
+            if (d?.state && d.state.updatedAt !== state.updatedAt) {
+              state = d.state;
+              renderUI();
+            }
+          } catch {}
+        }, 2500);
+      }
+    }
+  } else {
+    $('connBadge').classList.add('live');
+    $('connTxt').textContent = 'OBS 로컬 모드 (무서버)';
+    updatePinButton();
+  }
+
+  renderUI();
+  setInterval(renderClock, 200);
+}
+
+init();
+</script>
+</body>
+</html>

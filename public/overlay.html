@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>축구 입중계 스코어보드 오버레이</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{
+    width:100%;height:100%;background:transparent;overflow:hidden;
+    color-scheme:dark;
+    font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    user-select:none;
+  }
+  .stage{
+    width:100%;display:flex;justify-content:center;align-items:flex-start;
+    padding:10px 14px;
+  }
+  .sb-wrap{
+    display:inline-flex;flex-direction:column;align-items:center;
+    transform-origin:top center;
+    filter:drop-shadow(0 8px 22px rgba(0,0,0,.42));
+  }
+  .league-pill{
+    background:#0f172a;color:#f8fafc;
+    font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+    padding:3px 12px 2px;border-radius:8px 8px 0 0;
+    border:1px solid rgba(255,255,255,.14);border-bottom:0;
+  }
+  .league-pill[hidden]{display:none}
+
+  .main-bar{
+    position:relative;
+    display:grid;
+    grid-template-columns:auto 1fr auto 1fr auto;
+    align-items:stretch;
+    min-width:650px;
+    height:56px;
+    border-radius:12px;
+    overflow:hidden;
+    background:#ffffff;
+    border:1px solid rgba(15,23,42,.16);
+  }
+  .badge-cell{
+    width:58px;
+    display:flex;align-items:center;justify-content:center;
+    position:relative;
+    background:#f1f5f9;
+    flex:none;
+  }
+  .badge-cell[hidden]{display:none}
+  .badge-cell.home{border-left:5px solid var(--home-color,#C8102E);border-right:1px solid #e2e8f0}
+  .badge-cell.away{border-right:5px solid var(--away-color,#034694);border-left:1px solid #e2e8f0}
+  .badge-cell img{width:40px;height:40px;object-fit:contain;display:block}
+
+  .team-cell{
+    position:relative;
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    padding:0 18px;
+    background:#ffffff;
+    min-width:190px;
+    overflow:hidden;
+  }
+  .team-cell::before{
+    content:"";position:absolute;top:0;left:0;right:0;height:3.5px;
+  }
+  .team-cell.home::before{background:var(--home-color,#C8102E)}
+  .team-cell.away::before{background:var(--away-color,#034694)}
+  .team-name{
+    font-size:23px;font-weight:900;color:#0f172a;letter-spacing:-.03em;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px;
+  }
+  .cards{display:inline-flex;gap:3px;align-items:center}
+  .cards[hidden]{display:none}
+  .rc{
+    width:9px;height:13px;border-radius:2px;
+    background:#dc2626;border:1px solid #991b1b;
+    box-shadow:0 1px 3px rgba(220,38,38,.4);
+  }
+
+  .score-cell{
+    display:flex;align-items:center;justify-content:center;gap:10px;
+    min-width:118px;padding:0 16px;
+    background:linear-gradient(180deg,#1e293b 0%,#0f172a 100%);
+    color:#ffffff;
+    font-variant-numeric:tabular-nums;
+    position:relative;
+  }
+  .score-num{
+    font-size:31px;font-weight:900;line-height:1;min-width:26px;text-align:center;
+    display:inline-block;
+  }
+  .score-num.pop{animation:score-pop .48s cubic-bezier(.22,1.28,.36,1)}
+  @keyframes score-pop{
+    0%{transform:scale(1);color:#fde047}
+    40%{transform:scale(1.38);color:#fde047}
+    100%{transform:scale(1);color:#ffffff}
+  }
+  .score-sep{font-size:22px;font-weight:800;color:rgba(255,255,255,.45);transform:translateY(-2px)}
+
+  /* 골 연출 배너 */
+  .goal-banner{
+    position:absolute;inset:0;z-index:5;
+    display:flex;align-items:center;justify-content:center;gap:12px;
+    background:var(--goal-bg,#C8102E);color:#ffffff;
+    font-weight:900;letter-spacing:.04em;
+    opacity:0;pointer-events:none;
+    transform:translateY(-100%);
+    transition:transform .34s cubic-bezier(.22,1,.36,1),opacity .26s ease;
+  }
+  .goal-banner.show{opacity:1;transform:translateY(0)}
+  .goal-banner .g-tag{
+    font-size:24px;padding:2px 10px;border-radius:6px;
+    background:rgba(255,255,255,.2);letter-spacing:.08em;
+  }
+  .goal-banner .g-team{font-size:24px;letter-spacing:-.02em;text-shadow:0 2px 8px rgba(0,0,0,.28)}
+
+  /* 하단 타이머 바 */
+  .timer-row{
+    display:inline-flex;align-items:stretch;
+    margin-top:-1px;
+    border-radius:0 0 11px 11px;
+    overflow:hidden;
+    border:1px solid rgba(255,255,255,.15);border-top:0;
+    font-variant-numeric:tabular-nums;
+  }
+  .phase-box{
+    display:flex;align-items:center;padding:0 11px;
+    background:#1e293b;color:#cbd5e1;
+    font-size:13px;font-weight:800;letter-spacing:-.01em;
+    border-right:1px solid rgba(255,255,255,.1);
+  }
+  .phase-box[hidden]{display:none}
+  .clock-box{
+    display:flex;align-items:center;justify-content:center;gap:6px;
+    min-width:96px;height:33px;padding:0 15px;
+    background:linear-gradient(180deg,#0284c7 0%,#0369a1 100%);
+    color:#ffffff;
+    font-size:19px;font-weight:900;letter-spacing:.02em;
+  }
+  .clock-box.paused{background:linear-gradient(180deg,#334155 0%,#1e293b 100%)}
+  .clock-extra{font-size:14px;font-weight:900;color:#fde047}
+  .added-box{
+    display:flex;align-items:center;justify-content:center;
+    padding:0 10px;
+    background:#e11d48;color:#ffffff;
+    font-size:15px;font-weight:900;
+  }
+  .added-box[hidden]{display:none}
+  @media (prefers-reduced-motion: reduce){
+    .score-num.pop,.goal-banner{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="sb-wrap" id="sbWrap">
+    <div class="league-pill" id="leaguePill" hidden></div>
+    <div class="main-bar" id="mainBar">
+      <div class="badge-cell home" id="homeBadgeCell"><img id="homeLogo" alt=""></div>
+      <div class="team-cell home">
+        <span class="team-name" id="homeName">리버풀</span>
+        <span class="cards" id="homeCards" hidden></span>
+      </div>
+      <div class="score-cell">
+        <span class="score-num" id="homeScore">0</span>
+        <span class="score-sep">-</span>
+        <span class="score-num" id="awayScore">0</span>
+      </div>
+      <div class="team-cell away">
+        <span class="cards" id="awayCards" hidden></span>
+        <span class="team-name" id="awayName">첼시</span>
+      </div>
+      <div class="badge-cell away" id="awayBadgeCell"><img id="awayLogo" alt=""></div>
+
+      <div class="goal-banner" id="goalBanner">
+        <span class="g-tag">GOAL!</span>
+        <span class="g-team" id="goalTeam"></span>
+      </div>
+    </div>
+    <div class="timer-row">
+      <div class="phase-box" id="phaseBox">전반</div>
+      <div class="clock-box paused" id="clockBox">
+        <span id="clockMain">00:00</span>
+        <span class="clock-extra" id="clockExtra" hidden></span>
+      </div>
+      <div class="added-box" id="addedBox" hidden>+0</div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { createDefaultState, formatClock, shieldSvgDataUri } from './shared.js';
+
+const params = new URLSearchParams(location.search);
+const ROOM = (params.get('room') || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'default';
+const STATIC_MODE = params.get('static') === '1';
+const STORAGE_KEY = `football-scoreboard-state-v1:${ROOM}`;
+const CH_NAME = `football-scoreboard-v1:${ROOM}`;
+
+const $ = id => document.getElementById(id);
+let state = createDefaultState();
+let clockOffsetMs = 0; // serverNow - Date.now()
+let prevScores = { home: 0, away: 0 };
+let lastGoalTs = 0;
+let goalTimer = null;
+let lastUpdatedAt = 0;
+
+function renderCards(el, count) {
+  const n = Math.max(0, Math.min(4, Number(count) || 0));
+  el.hidden = n === 0;
+  el.textContent = '';
+  for (let i = 0; i < n; i++) {
+    const pip = document.createElement('span');
+    pip.className = 'rc';
+    el.appendChild(pip);
+  }
+}
+
+function triggerPop(el) {
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+}
+
+function applyState(next, serverNow) {
+  if (!next || !next.home || !next.away || !next.timer) return;
+  if (typeof serverNow === 'number') clockOffsetMs = serverNow - Date.now();
+
+  const homeChanged = next.home.score !== prevScores.home;
+  const awayChanged = next.away.score !== prevScores.away;
+  prevScores = { home: next.home.score, away: next.away.score };
+  lastUpdatedAt = Number(next.updatedAt) || 0;
+  state = next;
+
+  const ui = state.ui || {};
+  $('sbWrap').style.transform = `scale(${Number(ui.scale) || 1})`;
+
+  const league = String(ui.leagueTag || '').trim();
+  $('leaguePill').hidden = !league;
+  $('leaguePill').textContent = league;
+
+  const bar = $('mainBar');
+  bar.style.setProperty('--home-color', state.home.color || '#C8102E');
+  bar.style.setProperty('--away-color', state.away.color || '#034694');
+
+  const showBadges = ui.showBadges !== false;
+  $('homeBadgeCell').hidden = !showBadges;
+  $('awayBadgeCell').hidden = !showBadges;
+  $('homeLogo').src = state.home.logo || shieldSvgDataUri(state.home);
+  $('awayLogo').src = state.away.logo || shieldSvgDataUri(state.away);
+
+  $('homeName').textContent = state.home.name || 'HOME';
+  $('awayName').textContent = state.away.name || 'AWAY';
+  $('homeScore').textContent = String(state.home.score ?? 0);
+  $('awayScore').textContent = String(state.away.score ?? 0);
+  if (homeChanged) triggerPop($('homeScore'));
+  if (awayChanged) triggerPop($('awayScore'));
+
+  renderCards($('homeCards'), state.home.redCards);
+  renderCards($('awayCards'), state.away.redCards);
+
+  // 골 연출 처리
+  const ge = state.goalEvent;
+  if (ui.showGoalFlash !== false && ge && ge.ts && ge.ts !== lastGoalTs && (Date.now() + clockOffsetMs - ge.ts) < 3500) {
+    lastGoalTs = ge.ts;
+    const gb = $('goalBanner');
+    gb.style.setProperty('--goal-bg', ge.color || '#0f172a');
+    $('goalTeam').textContent = ge.teamName || '';
+    gb.classList.add('show');
+    clearTimeout(goalTimer);
+    goalTimer = setTimeout(() => gb.classList.remove('show'), 2500);
+  } else if (!ge) {
+    clearTimeout(goalTimer);
+    $('goalBanner').classList.remove('show');
+  }
+
+  renderClock();
+}
+
+function renderClock() {
+  const now = Date.now() + clockOffsetMs;
+  const c = formatClock(state.timer, now);
+  const showPhase = (state.ui?.showPhase !== false) && state.timer.phase !== 'HT' && state.timer.phase !== 'FT' && state.timer.phase !== 'PRE';
+  $('phaseBox').hidden = !showPhase;
+  $('phaseBox').textContent = c.phaseText || '';
+  $('clockMain').textContent = c.main;
+  $('clockExtra').hidden = !c.extra;
+  $('clockExtra').textContent = c.extra || '';
+  $('clockBox').classList.toggle('paused', !state.timer.running);
+  $('addedBox').hidden = !c.addedTag;
+  $('addedBox').textContent = c.addedTag || '';
+}
+
+// 1) 로컬 저장소 초기 복구
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+  if (saved) applyState(saved);
+} catch {}
+
+// 2) 무설치 OBS 독 호환 (BroadcastChannel + storage)
+try {
+  const bc = new BroadcastChannel(CH_NAME);
+  bc.onmessage = e => { if (e.data?.state) applyState(e.data.state, e.data.serverNow); };
+} catch {}
+window.addEventListener('storage', e => {
+  if (e.key === STORAGE_KEY && e.newValue) {
+    try { applyState(JSON.parse(e.newValue)); } catch {}
+  }
+});
+
+// 3) 로컬 서버(SSE) 또는 Vercel(스마트 폴링) 자동 연결
+if (location.protocol.startsWith('http')) {
+  const apiUrl = `/api/state?room=${encodeURIComponent(ROOM)}`;
+  let pollInFlight = false;
+
+  const pullOnce = async (useSince = false) => {
+    if (pollInFlight) return null;
+    pollInFlight = true;
+    try {
+      const q = useSince && lastUpdatedAt ? `${apiUrl}&since=${lastUpdatedAt}` : apiUrl;
+      const r = await fetch(q, { cache: 'no-store' });
+      if (!r.ok) return null;
+      const d = await r.json();
+      if (typeof d.serverNow === 'number') clockOffsetMs = d.serverNow - Date.now();
+      if (d?.state) applyState(d.state, d.serverNow);
+      return d;
+    } catch {
+      return null;
+    } finally {
+      pollInFlight = false;
+    }
+  };
+
+  pullOnce(false).then(d => {
+    if (STATIC_MODE) return;
+    if (d?.mode === 'local') {
+      const connect = () => {
+        const es = new EventSource(`/events?room=${encodeURIComponent(ROOM)}`);
+        es.onmessage = e => {
+          try {
+            const msg = JSON.parse(e.data);
+            if (msg?.state) applyState(msg.state, msg.serverNow);
+          } catch {}
+        };
+        es.onerror = () => {
+          es.close();
+          setTimeout(connect, 2000);
+        };
+      };
+      connect();
+    } else {
+      // Vercel 서버리스 환경: 1.1초 경량 폴링 (변경 없으면 unchanged 응답만 수신)
+      setInterval(() => { pullOnce(true); }, 1100);
+    }
+  });
+}
+
+setInterval(renderClock, 200);
+</script>
+</body>
+</html>
